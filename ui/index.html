@@ -320,8 +320,11 @@ const fitCell=f=>{if(!f)return '<span class="m">—</span>';if(/^\d+$/.test(f)){
   return `<span class="tag">${esc(label(f))}</span>`};
 
 let S={profile:null,profiles:[],pinfo:null,wiz:null,view:'apps',open:true,status:'',q:'',sort:{k:'last_activity',d:-1},sel:null,rows:[],statuses:[],jobs:[],runs:[],run:null,seen:0,timer:null,
-  jg:'review',jsort:'score'};
-const inGroup=(j,g)=>g==='fresh'?j.fresh:j.group===g;
+  jg:'review',jsort:'score',track:''};
+const inTrack=j=>!S.track||(S.track==='_main'?!j.track:j.track===S.track);
+const inGroup=(j,g)=>inTrack(j)&&(g==='fresh'?j.fresh:j.group===g);
+// Optional `track` field on seen_jobs entries (e.g. "part-time") marks a separate search track.
+const tracks=()=>[...new Set(S.jobs.map(j=>j.track).filter(Boolean))].sort();
 const freshCount=()=>S.jobs.filter(j=>j.fresh).length;
 
 // ---------- data ----------
@@ -396,13 +399,19 @@ function jobActions(j){const g=j.group;
     ${g==='skipped'||g==='expired'?`<button class="ib" style="--c:var(--blue)" data-ja="new" title="Back to review">${I.undo}Restore</button>`
       :`<button class="ib" style="--c:var(--red)" data-ja="skipped" title="Not interested (x)">${I.skip}Skip</button>`}
     <a class="ib" href="${esc(j.url)}" target="_blank" rel="noopener" title="Open posting">${I.ext}</a></div>`}
+function trackList(){const ts=tracks();if(!ts.length)return '';
+  const cnt=f=>S.jobs.filter(j=>f(j)&&j.group==='review').length;
+  const btn=(v,l,n)=>`<button class="item ${S.track===v?'on':''}" data-jt="${esc(v)}">${l}<span class="n">${n||''}</span></button>`;
+  return `<h6 style="margin-top:12px">TRACK</h6>`+btn('','All tracks',cnt(()=>true))+btn('_main','Main search',cnt(j=>!j.track))
+    +ts.map(t=>btn(t,esc(label(t)),cnt(j=>j.track===t))).join('')
+    +(S.track&&S.track!=='_main'?`<button class="item" data-run-track="${esc(S.track)}"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Scrape ${esc(label(S.track).toLowerCase())}</button>`:'')}
 function renderJobs(){
   const fc=freshCount();
   $('#fh').textContent='SHOW';
   $('#stlist').innerHTML=JG.filter(([g])=>g!=='fresh'||fc).map(([g,l,c])=>{const n=S.jobs.filter(j=>inGroup(j,g)).length;
-    return `<button class="item ${S.jg===g?'on':''}" data-jg="${g}"><span class="dot" style="--c:var(${c})"></span>${l}${g==='fresh'?`<span class="badge">${n}</span>`:`<span class="n">${n||''}</span>`}</button>`}).join('');
+    return `<button class="item ${S.jg===g?'on':''}" data-jg="${g}"><span class="dot" style="--c:var(${c})"></span>${l}${g==='fresh'?`<span class="badge">${n}</span>`:`<span class="n">${n||''}</span>`}</button>`}).join('')+trackList();
   const cur=JG.find(x=>x[0]===S.jg);
-  $('#title').textContent=cur[1];$('#subtitle').textContent='';
+  $('#title').textContent=cur[1];$('#subtitle').textContent=S.track?(S.track==='_main'?'Main search':label(S.track)):'';
   let v=S.jobs.filter(j=>inGroup(j,S.jg)&&(!S.q||(j.title+' '+j.company+' '+(j.location||'')+' '+(j.notes||'')).toLowerCase().includes(S.q)));
   if(S.jsort==='date')v.sort((a,b)=>(b.first_seen||'').localeCompare(a.first_seen||'')||(b.rank_score??-1)-(a.rank_score??-1));
   else v.sort((a,b)=>(b.fresh-a.fresh)||((b.rank_score??-1)-(a.rank_score??-1))||({high:3,medium:2,low:1}[b.fit]||0)-({high:3,medium:2,low:1}[a.fit]||0));
@@ -411,7 +420,7 @@ function renderJobs(){
     if(S.jsort==='date'){const dl=dayLabel(j.first_seen);if(dl!==lastDay){html+=`<div class="day">${dl}</div>`;lastDay=dl}}
     const meta=[esc(j.company),esc(j.location||''),esc((j.portal||'').replace('-search','')),S.jsort==='date'?'':ago(j.first_seen)].filter(Boolean).join(' · ');
     html+=`<div class="job ${j.fresh?'fresh':''} ${S.sel===j.key?'sel':''}" data-key="${esc(j.key)}">${jobScore(j)}
-      <div class="jm"><div class="jt"><span class="t">${esc(j.title)}</span>${j.fresh?'<span class="newb">NEW</span>':''}${j.rank_verdict?`<span class="tag">${esc(j.rank_verdict)}</span>`:''}</div>
+      <div class="jm"><div class="jt"><span class="t">${esc(j.title)}</span>${j.fresh?'<span class="newb">NEW</span>':''}${j.track&&!S.track?`<span class="tag">${esc(label(j.track))}</span>`:''}${j.rank_verdict?`<span class="tag">${esc(j.rank_verdict)}</span>`:''}</div>
       <div class="js">${meta}</div>${briefBusy(j.brief_id)?`<div class="jn"><span class="chip-busy"><span class="dot pulse" style="--c:var(--acc)"></span>Summarizing…</span></div>`
         :j.brief?`<div class="jn" style="color:var(--ink2)">${esc(j.brief.summary)}</div>`:j.notes?`<div class="jn">${esc(j.notes)}</div>`:''}</div>
       <div class="jr"><span class="num" style="font-size:12px">${j.deadline&&j.deadline!=='open'?'Due '+deadlineCell(j.deadline,S.jg!=='expired'):'<span class="m">No deadline</span>'}</span>${jobActions(j)}</div></div>`}
@@ -678,7 +687,7 @@ function renderInspector(){
      <div class="ih"><div><h3>${esc(j.title)}</h3><p>${esc(j.company)}${j.location?' · '+esc(j.location):''}</p></div><button class="x" data-a="close">${I.x}</button></div>
      <div>${pill(j.status)} ${j.rank_verdict?`<span class="tag">${esc(j.rank_verdict)}</span>`:''}</div>
      <dl class="facts"><dt>Score</dt><dd>${j.rank_score!=null?fitCell(String(j.rank_score)):fitCell(j.fit)}</dd><dt>Deadline</dt><dd>${deadlineCell(j.deadline,true)}</dd>
-      <dt>First seen</dt><dd>${esc(j.first_seen||'')}</dd>${j.portal?`<dt>Source</dt><dd>${esc(j.portal)}</dd>`:''}
+      <dt>First seen</dt><dd>${esc(j.first_seen||'')}</dd>${j.track?`<dt>Track</dt><dd>${esc(label(j.track))}</dd>`:''}${j.portal?`<dt>Source</dt><dd>${esc(j.portal)}</dd>`:''}
       ${j.language_gate?`<dt>Language</dt><dd>${esc(j.language_gate)}</dd>`:''}${j.location_verdict?`<dt>Location</dt><dd>${esc(j.location_verdict)}</dd>`:''}</dl>
      ${briefBlock('job',j)}
      ${genBlock('job',j)}
@@ -694,7 +703,9 @@ function renderInspector(){
 // ---------- events ----------
 $('#nav').onclick=e=>{const b=e.target.closest('[data-view]');if(!b||!S.profile)return;S.view=b.dataset.view;S.sel=null;$('#q').value=S.q='';if(S.view==='profile')loadProfile();
   if(S.view==='jobs'){if(freshCount())S.jg='fresh';loadJobs()}if(S.view==='runs')loadRuns();render()};
-$('#stlist').onclick=e=>{const b=e.target.closest('[data-st],[data-jg]');if(!b)return;if(b.dataset.jg){S.jg=b.dataset.jg;S.sel=null}else S.status=b.dataset.st;render()};
+$('#stlist').onclick=e=>{const b=e.target.closest('[data-st],[data-jg],[data-jt],[data-run-track]');if(!b)return;
+  if(b.dataset.runTrack!=null)return ask('scrape',b.dataset.runTrack);
+  if(b.dataset.jt!=null){S.track=b.dataset.jt;S.sel=null}else if(b.dataset.jg){S.jg=b.dataset.jg;S.sel=null}else S.status=b.dataset.st;render()};
 $('#seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.js)S.jsort=b.dataset.js;else{S.open=b.dataset.o==='1';S.status=''}render()};
 $('#q').oninput=e=>{S.q=e.target.value.toLowerCase();render()};
 
@@ -737,12 +748,12 @@ $('#iw').onclick=async e=>{
   }catch(x){toast(x.message)}};
 
 // ---------- runs ----------
-const RUNINFO={scrape:['Scrape new jobs','Optional: limit to a portal or keyword (e.g. linkedin, “mobility”).'],
+const RUNINFO={scrape:['Scrape new jobs','Optional: limit to a portal, keyword or search track (e.g. linkedin, “mobility”, “part-time”).'],
   rank:['Rank new jobs','Optional: focus area or flags (e.g. --limit 15).'],
   followup:['Follow-up drafts','Optional: a company name, or a day threshold (default 10).'],
   'gmail-sync':['Sync from Gmail','Optional: a company name or “since 2026-09-01”.']};
 $$('[data-run]').forEach(b=>b.onclick=()=>ask(b.dataset.run));
-function ask(act){const [t,p]=RUNINFO[act];$('#dlgT').textContent=t;$('#dlgP').textContent=p;$('#dlgI').value='';const d=$('#dlg');d.showModal();
+function ask(act,preset){const [t,p]=RUNINFO[act];$('#dlgT').textContent=t;$('#dlgP').textContent=p;$('#dlgI').value=preset||'';const d=$('#dlg');d.showModal();
   d.onclose=()=>{if(d.returnValue==='ok')run(act,$('#dlgI').value.trim())}}
 async function generate(action,kind,key){try{const r=await api('/api/run',{action,ref:{kind,key}});attach(r.id);toast('Started: '+r.label);watch()}catch(e){toast(e.message)}}
 async function run(action,args){try{const r=await api('/api/run',{action,args});attach(r.id);toast('Started: '+r.label);watch()}catch(e){toast(e.message)}}
